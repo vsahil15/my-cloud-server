@@ -1,9 +1,11 @@
 import express from 'express';
+import session from 'express-session';
 import { createClient } from '@supabase/supabase-js';
 import 'dotenv/config';
 import cors from 'cors';
 import multer from 'multer';
 import { connectDB } from './config/db.js';
+import loginRoutes from './routes/login.routes.js';
 
 await connectDB();
 
@@ -13,6 +15,19 @@ backserver.use(cors({
   credentials: true,
 }));
 backserver.use(express.json());
+backserver.use(express.urlencoded({ extended: true }));
+backserver.use(
+  session({
+    secret: process.env.SESSION_SECRET || 'change_this_secret',
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 1000 * 60 * 60 * 24,
+    },
+  })
+);
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -20,6 +35,8 @@ const supabase = createClient(
 );
 
 const upload = multer({ storage: multer.memoryStorage() });
+
+backserver.use('/api/v1/auth', loginRoutes);
 
 backserver.get('/test-server-connection', async (req, res) => {
   const { data, error } = await supabase.storage.listBuckets();
@@ -29,17 +46,24 @@ backserver.get('/test-server-connection', async (req, res) => {
   return res.json({ success: true, message: 'Connected!', buckets: data });
 });
 
-backserver.post('/api/upload-file', upload.single('file'), async (req, res) => {
+const requireAuth = (req, res, next) => {
+  if (!req.session?.user) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  next();
+};
+
+backserver.post('/api/upload-file', requireAuth, upload.single('file'), async (req, res) => {
   try {
     const file = req.file;
-    const userId = req.body.userId || 'anon';
+    const user = req.session.user;
     const bucket = process.env.SUPABASE_STORAGE_BUCKET || 'cloud_server_uploads';
 
     if (!file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const filePath = `${userId}/${Date.now()}_${file.originalname}`;
+    const filePath = `${user.username || user.id}/${Date.now()}_${file.originalname}`;
     const { error: uploadError } = await supabase.storage
       .from(bucket)
       .upload(filePath, file.buffer, {

@@ -1,69 +1,132 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import API from './api/axios';
+import App from './App';
 
 function Userlogin() {
   const [mode, setMode] = useState('login');
-  // Controlled inputs for login
   const [loginUserId, setLoginUserId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  // Controlled inputs for register
   const [registerUserId, setRegisterUserId] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [registerError, setRegisterError] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [user, setUser] = useState(null);
+  const [loadingSession, setLoadingSession] = useState(true);
 
-  const handleLogin = (event) => {
+  useEffect(() => {
+    const checkSession = async () => {
+      try {
+        const response = await API.get('/api/v1/auth/session');
+        if (response.data?.user) {
+          setUser(response.data.user);
+        }
+      } catch (error) {
+        console.log('Session check failed', error);
+      } finally {
+        setLoadingSession(false);
+      }
+    };
+    checkSession();
+  }, []);
+
+  const validateUserId = (value) => /^[A-Za-z0-9]{3,20}$/.test(value);
+
+  const handleLogin = async (event) => {
     event.preventDefault();
-    setLoginError('');
-    const userId = loginUserId;
+    setAuthError('');
+    setStatusMsg('');
+
+    const username = loginUserId.trim().toLowerCase();
     const password = loginPassword;
 
-    // Validation: userId exactly 5 alphanumeric characters, password at least 8 chars
-    if (!/^[A-Za-z0-9]{5}$/.test(userId)) {
-      setLoginError('User ID must be exactly 5 alphanumeric characters (no special characters).');
+    if (!validateUserId(username)) {
+      setAuthError('Username must be 3-20 alphanumeric characters.');
       return;
     }
-    if (password.length < 8) {
-      setLoginError('Password must be at least 8 characters.');
+    if (password.length < 5) {
+      setAuthError('Password must be at least 5 characters.');
       return;
     }
 
-    // Add your login logic here (e.g. call API)
-    console.log('handleLogin', { userId, password });
+    try {
+      const response = await API.post('/api/v1/auth/login', {
+        username,
+        password,
+      });
+      setUser(response.data.user);
+      setStatusMsg('Login successful. You can now upload files.');
+    } catch (error) {
+      setAuthError(error.response?.data?.message || 'Login failed.');
+    }
   };
 
-  const handleRegister = (event) => {
+  const handleRegister = async (event) => {
     event.preventDefault();
-    setRegisterError('');
-    const userId = registerUserId;
+    setAuthError('');
+    setStatusMsg('');
+
+    const username = registerUserId.trim().toLowerCase();
     const password = registerPassword;
 
-    // Same validation rules for register
-    if (!/^[A-Za-z0-9]{5}$/.test(userId)) {
-      setRegisterError('User ID must be exactly 5 alphanumeric characters (no special characters).');
+    if (!validateUserId(username)) {
+      setAuthError('Username must be 3-20 alphanumeric characters.');
       return;
     }
-    if (password.length < 8) {
-      setRegisterError('Password must be at least 8 characters.');
+    if (password.length < 5) {
+      setAuthError('Password must be at least 5 characters.');
       return;
     }
 
-    // Add your register logic here (e.g. call API)
-    console.log('handleRegister', { userId, password });
-
+    try {
+      const response = await API.post('/api/v1/auth/register', {
+        username,
+        password,
+      });
+      setUser(response.data.user);
+      setStatusMsg('Registration successful. You are now logged in.');
+    } catch (error) {
+      setAuthError(error.response?.data?.message || 'Registration failed.');
+    }
   };
+
+  const handleLogout = async () => {
+    try {
+      await API.post('/api/v1/auth/logout');
+    } catch (error) {
+      console.log('Logout error', error);
+    }
+    setUser(null);
+    setMode('login');
+    setStatusMsg('Logged out.');
+  };
+
+  if (loadingSession) {
+    return <div>Checking login session...</div>;
+  }
+
+  if (user) {
+    return (
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2>Welcome, {user.username}</h2>
+          <button onClick={handleLogout}>Logout</button>
+        </div>
+        {statusMsg && <div style={{ color: '#555' }}>{statusMsg}</div>}
+        <App user={user} />
+      </div>
+    );
+  }
 
   return (
     <div>
       {mode === 'login' ? (
         <div id="login">
-          <h2>Login page</h2>
-          {loginError && (
-            <div style={{ color: 'red', marginBottom: 8 }}>{loginError}</div>
-          )}
+          <h2>Login</h2>
+          {authError && <div style={{ color: 'red', marginBottom: 8 }}>{authError}</div>}
           <form onSubmit={handleLogin}>
             <input
               type="text"
-              placeholder="enter your user id"
+              placeholder="Username"
               id="user_id"
               value={loginUserId}
               onChange={(e) => setLoginUserId(e.target.value)}
@@ -71,7 +134,7 @@ function Userlogin() {
             <input
               type="password"
               id="login_pass_verify"
-              placeholder="enter your password"
+              placeholder="Password"
               value={loginPassword}
               onChange={(e) => setLoginPassword(e.target.value)}
             />
@@ -86,14 +149,12 @@ function Userlogin() {
         </div>
       ) : (
         <div id="register">
-          <h2>Register page</h2>
-          {registerError && (
-            <div style={{ color: 'red', marginBottom: 8 }}>{registerError}</div>
-          )}
+          <h2>Register</h2>
+          {authError && <div style={{ color: 'red', marginBottom: 8 }}>{authError}</div>}
           <form onSubmit={handleRegister}>
             <input
               type="text"
-              placeholder="create a user id"
+              placeholder="Create username"
               id="newuser_id"
               value={registerUserId}
               onChange={(e) => setRegisterUserId(e.target.value)}
@@ -101,20 +162,21 @@ function Userlogin() {
             <input
               type="password"
               id="register_pass_verify"
-              placeholder="create a password"
+              placeholder="Create password"
               value={registerPassword}
               onChange={(e) => setRegisterPassword(e.target.value)}
             />
             <button type="submit">Register</button>
           </form>
           <p>
-            You have an account?{' '}
+            Already have an account?{' '}
             <button type="button" onClick={() => setMode('login')}>
               Login here
             </button>
           </p>
         </div>
       )}
+      {statusMsg && <div style={{ color: '#555', marginTop: 12 }}>{statusMsg}</div>}
     </div>
   );
 }
