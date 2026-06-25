@@ -36,6 +36,14 @@ const supabase = createClient(
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+function sanitizePathSegment(value) {
+  return String(value || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_{2,}/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
 backserver.use('/api/v1/auth', loginRoutes);
 
 backserver.get('/test-server-connection', async (req, res) => {
@@ -63,7 +71,9 @@ backserver.post('/api/upload-file', requireAuth, upload.single('file'), async (r
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const filePath = `${user.username || user.id}/${Date.now()}_${file.originalname}`;
+    const userPath = sanitizePathSegment(user.username || user.id);
+    const fileName = sanitizePathSegment(file.originalname);
+    const filePath = `${userPath}/${Date.now()}_${fileName}`;
     const { error: uploadError } = await supabase.storage
       .from(bucket)
       .upload(filePath, file.buffer, {
